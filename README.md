@@ -55,3 +55,7 @@ Tensors with the same name, dtype and shape as in the parent are XORed bitwise; 
 tensors are stored as a marker only; others are stored as-is. Payloads are byte-shuffled
 and compressed with zstd (`compression.zstd`). A JSON index at the end of the file holds
 the parent reference, the target's original header and all hashes.
+
+## License
+
+BSD 3-Clause, see [LICENSE](LICENSE).
