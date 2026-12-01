@@ -39,48 +39,67 @@ class TensorInfo:
     def itemsize(self) -> int:
         return DTYPE_ITEMSIZE.get(self.dtype, 1)
 
+    @property
+    def nbytes(self) -> int:
+        return self.end - self.begin
+
+
+def parse_header(header_bytes: bytes) -> tuple[dict[str, str] | None, dict[str, TensorInfo]]:
+    header = json.loads(header_bytes)
+    metadata = header.pop("__metadata__", None)
+    tensors = {}
+    for name, info in header.items():
+        begin, end = info["data_offsets"]
+        tensors[name] = TensorInfo(
+            name=name, dtype=info["dtype"], shape=tuple(info["shape"]), begin=begin, end=end
+        )
+    return metadata, tensors
+
+
+def sorted_by_offset(tensors: dict[str, TensorInfo]) -> list[TensorInfo]:
+    return sorted(tensors.values(), key=lambda t: (t.begin, t.end))
+
 
 class SafetensorsFile:
     """Memory-mapped safetensors file giving access to raw tensor bytes."""
 
     def __init__(self, path: str | Path) -> None:
         self.path = Path(path)
+        self._mmap = None
         self._file = open(self.path, "rb")
         try:
             self._mmap = mmap.mmap(self._file.fileno(), 0, access=mmap.ACCESS_READ)
+            size = len(self._mmap)
+            if size < 8:
+                raise ValueError(f"{self.path}: file too small to be safetensors")
+            (header_len,) = struct.unpack("<Q", self._mmap[:8])
+            if 8 + header_len > size:
+                raise ValueError(f"{self.path}: invalid header length")
+            self.header_bytes: bytes = self._mmap[8 : 8 + header_len]
+            self.data_start = 8 + header_len
+            self.data_size = size - self.data_start
+            self.metadata, self.tensors = parse_header(self.header_bytes)
         except Exception:
-            self._file.close()
+            self.close()
             raise
-        size = len(self._mmap)
-        if size < 8:
-            self.close()
-            raise ValueError(f"{self.path}: file too small to be safetensors")
-        (header_len,) = struct.unpack("<Q", self._mmap[:8])
-        if 8 + header_len > size:
-            self.close()
-            raise ValueError(f"{self.path}: invalid header length")
-        self.header_bytes: bytes = self._mmap[8 : 8 + header_len]
-        self.data_start = 8 + header_len
-        self.data_size = size - self.data_start
 
-        header = json.loads(self.header_bytes)
-        self.metadata: dict[str, str] | None = header.pop("__metadata__", None)
-        self.tensors: dict[str, TensorInfo] = {}
-        for name, info in header.items():
-            begin, end = info["data_offsets"]
-            self.tensors[name] = TensorInfo(
-                name=name,
-                dtype=info["dtype"],
-                shape=tuple(info["shape"]),
-                begin=begin,
-                end=end,
-            )
+    @property
+    def size(self) -> int:
+        return self.data_start + self.data_size
 
     def read(self, info: TensorInfo) -> bytes:
-        return self._mmap[self.data_start + info.begin : self.data_start + info.end]
+        return self.read_data(info.begin, info.end)
+
+    def read_data(self, begin: int, end: int) -> bytes:
+        """Read a byte range relative to the start of the data region."""
+        return self._mmap[self.data_start + begin : self.data_start + end]
+
+    def prefix(self) -> bytes:
+        """The length field plus the JSON header, i.e. everything before the data region."""
+        return self._mmap[: self.data_start]
 
     def tensors_by_offset(self) -> list[TensorInfo]:
-        return sorted(self.tensors.values(), key=lambda t: (t.begin, t.end))
+        return sorted_by_offset(self.tensors)
 
     def check_contiguous(self) -> None:
         """Ensure tensors tile the data region exactly, so it can be rebuilt byte-for-byte."""
@@ -98,7 +117,7 @@ class SafetensorsFile:
             )
 
     def close(self) -> None:
-        if getattr(self, "_mmap", None) is not None:
+        if self._mmap is not None:
             self._mmap.close()
             self._mmap = None
         self._file.close()
