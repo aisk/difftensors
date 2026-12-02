@@ -94,7 +94,7 @@ def create_diff(
     Both may be .safetensors or .difftensors files. ``output`` defaults to the
     target path with a .difftensors suffix. ``threads`` defaults to the CPU count.
 
-    ``lossy`` (experimental) enables the lossy "quant" mode: the delta of large
+    ``lossy`` enables the lossy "quant" mode: the delta of large
     F16/F32 tensors is quantized with step ``lossy * rms(delta)`` (or
     ``lossy * rms(parent)`` with ``lossy_ref="weight"``). The diff then restores
     a deterministic, verified reconstruction instead of the exact target.

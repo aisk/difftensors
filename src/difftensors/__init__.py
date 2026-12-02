@@ -68,7 +68,7 @@ def main(argv: list[str] | None = None) -> None:
         nargs="?",
         const=DEFAULT_LOSSY,
         metavar="S",
-        help="experimental: quantize deltas of large F16/F32 tensors with step S * rms "
+        help="quantize deltas of large F16/F32 tensors with step S * rms "
         f"(S defaults to {DEFAULT_LOSSY}); the restored file is close to, but not identical "
         "to the target",
     )

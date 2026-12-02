@@ -1,7 +1,7 @@
 [project]
 name = "difftensors"
 version = "0.1.0"
-description = "Lossless diffs between safetensors files"
+description = "Store safetensors models as diffs against their parent, and load them like full files"
 readme = "README.md"
 license = "BSD-3-Clause"
 license-files = ["LICENSE"]
