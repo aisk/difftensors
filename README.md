@@ -6,6 +6,16 @@ Store a safetensors fine-tune (e.g. SDXL) as a diff against its parent model, at
 quarter of the original size, and load it like the full file. The parent is found and
 verified automatically.
 
+## Installation
+
+```sh
+pip install difftensors            # or: uv add difftensors
+pip install "difftensors[torch]"   # for framework="pt"
+uv tool install difftensors        # just the CLI
+```
+
+Requires Python 3.15 or later.
+
 ## Loading
 
 ```python
@@ -53,8 +63,12 @@ Base model Illustrious-XL v0.1, fine-tune Perfect Illustrious XL v8 (6.46 GiB fp
 | lossless | 4.55 GiB | 70.4% | identical | bit-identical |
 | LoRA rank 128 | 0.95 GiB | - | 12.0 dB | different images |
 
-Compressing the fine-tune alone (no diff) gives 82.7%. LoRA is no substitute: this delta
-is close to full rank.
+Compressing the fine-tune alone (no diff) gives 82.7%.
+
+"LoRA rank 128" is the common alternative of extracting the fine-tune as a LoRA: the
+delta of every layer a LoRA covers is replaced by its best rank-128 approximation (SVD),
+as LoRA extraction tools do. It is small, but this delta is close to full rank, so a
+rank-128 LoRA keeps only about 37% of its energy and the images change completely.
 
 First seed of each prompt:
 
@@ -95,8 +109,8 @@ cached in `~/.cache/difftensors/hashes.json` (`DIFFTENSORS_CACHE`).
 
 ```sh
 difftensors diff base.safetensors finetuned.safetensors [--lossy S | --lossless]   # -> finetuned.difftensors
-difftensors apply finetuned.difftensors                                 # -> finetuned.safetensors
-difftensors chain finetuned.difftensors                                 # show the parent chain
+difftensors apply finetuned.difftensors                                            # -> finetuned.safetensors
+difftensors chain finetuned.difftensors                                            # show the parent chain
 ```
 
 `-s DIR` adds a search path; `apply -b BASE` skips the search.
