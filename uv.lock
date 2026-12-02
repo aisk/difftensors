@@ -171,7 +171,7 @@ nvtx = [
 
 [[package]]
 name = "difftensors"
-version = "0.1.0"
+version = "0.1.1"
 source = { editable = "." }
 dependencies = [
     { name = "backports-zstd", marker = "python_full_version < '3.14'" },
