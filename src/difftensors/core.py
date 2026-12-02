@@ -24,7 +24,7 @@ from .format import (
 from .hashing import HashCache, Identity
 from .nodes import DiffNode, SafetensorsNode, open_node
 from .parallel import ordered_map
-from .quant import REFS, SCHEME, quantize
+from .quant import DEFAULT_LOSSY, REFS, SCHEME, quantize
 from .safetensors_io import TensorInfo
 
 
@@ -86,7 +86,7 @@ def create_diff(
     threads: int | None = None,
     search_paths: Iterable[str | Path] | None = None,
     cache: HashCache | None = None,
-    lossy: float | None = None,
+    lossy: float | None = DEFAULT_LOSSY,
     lossy_ref: str = "delta",
 ) -> DiffStats:
     """Write a diff turning ``base`` into ``target``.
@@ -94,10 +94,11 @@ def create_diff(
     Both may be .safetensors or .difftensors files. ``output`` defaults to the
     target path with a .difftensors suffix. ``threads`` defaults to the CPU count.
 
-    ``lossy`` enables the lossy "quant" mode: the delta of large
-    F16/F32 tensors is quantized with step ``lossy * rms(delta)`` (or
-    ``lossy * rms(parent)`` with ``lossy_ref="weight"``). The diff then restores
-    a deterministic, verified reconstruction instead of the exact target.
+    By default the delta of large F16/F32 tensors is quantized with step
+    ``lossy * rms(delta)`` (or ``lossy * rms(parent)`` with ``lossy_ref="weight"``),
+    and the diff restores a deterministic, verified reconstruction instead of
+    the exact target. ``lossy=None`` makes a lossless diff that restores the
+    target byte for byte.
     """
     if lossy is not None and not (math.isfinite(lossy) and lossy > 0):
         raise ValueError("lossy must be a positive number")

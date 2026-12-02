@@ -160,10 +160,10 @@ def test_lossless_child_of_lossy_parent(lossy_models, tmp_path):
     child_ref = child_path.read_bytes()
 
     child_diff = d / "child.difftensors"
-    stats = create_diff(lossy_diff, child_path, child_diff)
+    stats = create_diff(lossy_diff, child_path, child_diff, lossy=None)
     assert stats.sub == 1 and stats.raw == 0 and stats.quant == 0
     second = d / "child2.difftensors"
-    create_diff(restored, child_path, second)
+    create_diff(restored, child_path, second, lossy=None)
 
     target_path.unlink()
     child_path.unlink()
@@ -219,10 +219,15 @@ def test_cli_lossy(lossy_models, tmp_path, capsys):
     with DiffFile(diff_path) as d:
         assert d.lossy["ref"] == "weight"
 
-    # A bare --lossy uses the default step scale.
-    main(["diff", str(base_path), str(target_path), "--lossy", "-o", str(diff_path)])
+    # Lossy with the default step scale unless --lossless is given.
+    main(["diff", str(base_path), str(target_path), "-o", str(diff_path)])
     with DiffFile(diff_path) as d:
         assert d.lossy["s"] == DEFAULT_LOSSY
+    main(["diff", str(base_path), str(target_path), "-o", str(diff_path), "--lossless"])
+    with DiffFile(diff_path) as d:
+        assert d.lossy is None
+    with pytest.raises(SystemExit):
+        main(["diff", str(base_path), str(target_path), "--lossy", "0.5", "--lossless"])
 
 
 def test_lossy_rejects_bad_arguments(lossy_models, tmp_path):

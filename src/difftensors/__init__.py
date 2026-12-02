@@ -62,15 +62,20 @@ def main(argv: list[str] | None = None) -> None:
     p_diff.add_argument("target")
     p_diff.add_argument("-o", "--output", help=f"default: target with {SUFFIX} suffix")
     p_diff.add_argument("-l", "--level", type=int, default=DEFAULT_LEVEL, help="zstd level")
-    p_diff.add_argument(
+    mode = p_diff.add_mutually_exclusive_group()
+    mode.add_argument(
         "--lossy",
         type=float,
-        nargs="?",
-        const=DEFAULT_LOSSY,
+        default=DEFAULT_LOSSY,
         metavar="S",
         help="quantize deltas of large F16/F32 tensors with step S * rms "
-        f"(S defaults to {DEFAULT_LOSSY}); the restored file is close to, but not identical "
-        "to the target",
+        f"(default {DEFAULT_LOSSY}); the restored file is close to, but not identical to "
+        "the target",
+    )
+    mode.add_argument(
+        "--lossless",
+        action="store_true",
+        help="store exact deltas; the restored file is byte-identical to the target",
     )
     p_diff.add_argument(
         "--lossy-ref",
@@ -94,6 +99,7 @@ def main(argv: list[str] | None = None) -> None:
 
     args = parser.parse_args(argv)
     if args.command == "diff":
+        lossy = None if args.lossless else args.lossy
         stats = create_diff(
             args.base,
             args.target,
@@ -101,16 +107,16 @@ def main(argv: list[str] | None = None) -> None:
             level=args.level,
             threads=args.threads,
             search_paths=args.search_path,
-            lossy=args.lossy,
+            lossy=lossy,
             lossy_ref=args.lossy_ref,
         )
         ratio = stats.diff_size / stats.target_size if stats.target_size else 0
-        quant = f"{stats.quant} quant, " if args.lossy is not None else ""
+        quant = f"{stats.quant} quant, " if lossy is not None else ""
         print(f"tensors: {stats.same} same, {stats.sub} sub, {quant}{stats.raw} raw")
         print(
             f"size: {_fmt_size(stats.target_size)} -> {_fmt_size(stats.diff_size)} ({ratio:.1%})"
         )
-        if args.lossy is not None:
+        if lossy is not None:
             print(
                 f"lossy: delta error {stats.delta_error:.4f}, weight error {stats.weight_error:.3e}"
             )

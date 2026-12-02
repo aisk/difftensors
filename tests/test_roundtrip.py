@@ -25,7 +25,7 @@ def test_roundtrip_finds_parent_by_name(models, tmp_path):
     base_path, target_path, _, _ = models
     diff_path = target_path.with_suffix(".difftensors")
 
-    stats = create_diff(base_path, target_path)
+    stats = create_diff(base_path, target_path, lossy=None)
     assert stats.same == 1
     assert stats.sub == 3
     assert sorted(stats.raw_names) == ["dtype_changed", "empty", "new"]
@@ -40,7 +40,7 @@ def test_roundtrip_finds_parent_by_name(models, tmp_path):
 def test_parent_renamed_found_by_sha256(models, tmp_path):
     base_path, target_path, _, _ = models
     diff_path = target_path.with_suffix(".difftensors")
-    create_diff(base_path, target_path)
+    create_diff(base_path, target_path, lossy=None)
     renamed = base_path.with_name("renamed.safetensors")
     base_path.rename(renamed)
 
@@ -54,7 +54,7 @@ def test_parent_renamed_found_by_sha256(models, tmp_path):
 def test_parent_resaved_found_by_tensors(models, tmp_path):
     base_path, target_path, base, _ = models
     diff_path = target_path.with_suffix(".difftensors")
-    create_diff(base_path, target_path)
+    create_diff(base_path, target_path, lossy=None)
 
     # Same tensor data, but different metadata, order and an unused tensor dropped.
     resaved = dict(reversed(base.items()))
@@ -70,7 +70,7 @@ def test_parent_resaved_found_by_tensors(models, tmp_path):
 def test_parent_in_search_path(models, tmp_path, monkeypatch):
     base_path, target_path, _, _ = models
     diff_path = target_path.with_suffix(".difftensors")
-    create_diff(base_path, target_path)
+    create_diff(base_path, target_path, lossy=None)
     elsewhere = tmp_path / "elsewhere" / "nested"
     elsewhere.mkdir(parents=True)
     shutil.move(base_path, elsewhere / "other_name.safetensors")
@@ -85,7 +85,7 @@ def test_parent_in_search_path(models, tmp_path, monkeypatch):
 def test_wrong_parent(models, tmp_path):
     base_path, target_path, base, _ = models
     diff_path = target_path.with_suffix(".difftensors")
-    create_diff(base_path, target_path)
+    create_diff(base_path, target_path, lossy=None)
 
     changed = dict(base)
     w1 = base["unet.w1"][1].copy()
@@ -105,7 +105,7 @@ def test_multi_level_chain(models, tmp_path):
     base_path, target_path, _, target = models
     d = base_path.parent
     a_diff = target_path.with_suffix(".difftensors")
-    create_diff(base_path, target_path)
+    create_diff(base_path, target_path, lossy=None)
 
     # Second level: diff against the first diff, not against a safetensors file.
     child = dict(target)
@@ -113,7 +113,7 @@ def test_multi_level_chain(models, tmp_path):
     child_path = d / "child.safetensors"
     write_safetensors(child_path, child)
     child_diff = d / "child.difftensors"
-    stats = create_diff(a_diff, child_path)
+    stats = create_diff(a_diff, child_path, lossy=None)
     assert stats.sub == 1 and stats.raw == 0
 
     # Keep only the root base and the two diffs.
@@ -139,7 +139,7 @@ def test_load_file_torch(models):
     torch = pytest.importorskip("torch")
     base_path, target_path, _, target = models
     diff_path = target_path.with_suffix(".difftensors")
-    create_diff(base_path, target_path)
+    create_diff(base_path, target_path, lossy=None)
 
     sd = load_file(diff_path)
     ref = load_file(target_path)  # plain safetensors passes through
@@ -160,7 +160,7 @@ def test_load_file_torch(models):
 def test_corrupted_chunk_detected(models, tmp_path):
     base_path, target_path, _, _ = models
     diff_path = target_path.with_suffix(".difftensors")
-    create_diff(base_path, target_path)
+    create_diff(base_path, target_path, lossy=None)
     with safe_open(diff_path, framework="np") as f:
         entry = f._node.diff.entries["unet.w1"]
     data = bytearray(diff_path.read_bytes())
@@ -178,7 +178,7 @@ def test_cli(models, tmp_path, capsys):
     base_path, target_path, _, _ = models
     diff_path = tmp_path / "x.difftensors"
     out_path = tmp_path / "restored.safetensors"
-    main(["diff", str(base_path), str(target_path), "-o", str(diff_path)])
+    main(["diff", str(base_path), str(target_path), "-o", str(diff_path), "--lossless"])
     main(["chain", str(diff_path), "-s", str(base_path.parent)])
     main(["apply", str(diff_path), "-o", str(out_path), "-b", str(base_path)])
     assert sha(out_path) == sha(target_path)
@@ -192,8 +192,8 @@ def test_threads_give_identical_output(models, tmp_path, threads):
     base_path, target_path, _, _ = models
     single = tmp_path / "single.difftensors"
     multi = tmp_path / f"multi{threads}.difftensors"
-    create_diff(base_path, target_path, single, threads=1)
-    create_diff(base_path, target_path, multi, threads=threads)
+    create_diff(base_path, target_path, single, threads=1, lossy=None)
+    create_diff(base_path, target_path, multi, threads=threads, lossy=None)
     assert single.read_bytes() == multi.read_bytes()
     out = apply_diff(multi, tmp_path / "restored.safetensors", base=base_path, threads=threads)
     assert sha(out) == sha(target_path)
