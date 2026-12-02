@@ -24,17 +24,18 @@ Plain `.safetensors` files go through the same API unchanged.
 ## Creating a diff
 
 ```sh
-difftensors diff base.safetensors finetuned.safetensors --lossy   # -> finetuned.difftensors
+difftensors diff base.safetensors finetuned.safetensors   # -> finetuned.difftensors
 ```
 
 ```python
-difftensors.create_diff("base.safetensors", "finetuned.safetensors", lossy=difftensors.DEFAULT_LOSSY)
+difftensors.create_diff("base.safetensors", "finetuned.safetensors")
+difftensors.apply_diff("finetuned.difftensors")  # -> finetuned.safetensors
 ```
 
 Each changed F16/F32 tensor's delta is quantized with step `S * rms(delta)` and
 compressed. The default `S = 0.25` gives images that differ from the original model's
-only in small details; smaller `S` is larger and more accurate. Small, 1-D, BF16 and
-non-finite tensors are stored exactly. The restored model is deterministic and verified
+only in small details; set it with `--lossy S` (`lossy=S`), smaller is larger and more
+accurate. Small, 1-D, BF16 and non-finite tensors are stored exactly. The restored model is deterministic and verified
 by sha256, so a diff can also serve as the parent of another diff.
 
 ## Size and quality
@@ -55,27 +56,31 @@ Base model Illustrious-XL v0.1, fine-tune Perfect Illustrious XL v8 (6.46 GiB fp
 Compressing the fine-tune alone (no diff) gives 82.7%. LoRA is no substitute: this delta
 is close to full rank.
 
-Columns: the original model, `S` values, LoRA rank 128, and the parent model (first seed of each prompt).
+First seed of each prompt:
 
-| prompt | <img src="docs/images/renders/header.png"> |
-|---|---|
-| face close-up | <img src="docs/images/renders/row0.jpg"> |
-| full body, hands | <img src="docs/images/renders/row1.jpg"> |
-| scenery | <img src="docs/images/renders/row2.jpg"> |
-| three girls, cafe | <img src="docs/images/renders/row3.jpg"> |
-| mecha | <img src="docs/images/renders/row4.jpg"> |
-| patterned clothes | <img src="docs/images/renders/row5.jpg"> |
-| low-key lighting | <img src="docs/images/renders/row6.jpg"> |
-| flat color | <img src="docs/images/renders/row7.jpg"> |
+| prompt | original<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | `0.125`<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | `0.25`<br>(default)<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | `0.5`<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | `1.0`<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | `2.0`<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | LoRA<br>r128<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | parent<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; |
+|---|---|---|---|---|---|---|---|---|
+| face close-up | <img src="docs/images/renders/0_original.jpg" width="128"> | <img src="docs/images/renders/0_lossy-0.125.jpg" width="128"> | <img src="docs/images/renders/0_lossy-0.25.jpg" width="128"> | <img src="docs/images/renders/0_lossy-0.5.jpg" width="128"> | <img src="docs/images/renders/0_lossy-1.0.jpg" width="128"> | <img src="docs/images/renders/0_lossy-2.0.jpg" width="128"> | <img src="docs/images/renders/0_lora-r128.jpg" width="128"> | <img src="docs/images/renders/0_parent.jpg" width="128"> |
+| full body, hands | <img src="docs/images/renders/1_original.jpg" width="128"> | <img src="docs/images/renders/1_lossy-0.125.jpg" width="128"> | <img src="docs/images/renders/1_lossy-0.25.jpg" width="128"> | <img src="docs/images/renders/1_lossy-0.5.jpg" width="128"> | <img src="docs/images/renders/1_lossy-1.0.jpg" width="128"> | <img src="docs/images/renders/1_lossy-2.0.jpg" width="128"> | <img src="docs/images/renders/1_lora-r128.jpg" width="128"> | <img src="docs/images/renders/1_parent.jpg" width="128"> |
+| scenery | <img src="docs/images/renders/2_original.jpg" width="128"> | <img src="docs/images/renders/2_lossy-0.125.jpg" width="128"> | <img src="docs/images/renders/2_lossy-0.25.jpg" width="128"> | <img src="docs/images/renders/2_lossy-0.5.jpg" width="128"> | <img src="docs/images/renders/2_lossy-1.0.jpg" width="128"> | <img src="docs/images/renders/2_lossy-2.0.jpg" width="128"> | <img src="docs/images/renders/2_lora-r128.jpg" width="128"> | <img src="docs/images/renders/2_parent.jpg" width="128"> |
+| three girls, cafe | <img src="docs/images/renders/3_original.jpg" width="128"> | <img src="docs/images/renders/3_lossy-0.125.jpg" width="128"> | <img src="docs/images/renders/3_lossy-0.25.jpg" width="128"> | <img src="docs/images/renders/3_lossy-0.5.jpg" width="128"> | <img src="docs/images/renders/3_lossy-1.0.jpg" width="128"> | <img src="docs/images/renders/3_lossy-2.0.jpg" width="128"> | <img src="docs/images/renders/3_lora-r128.jpg" width="128"> | <img src="docs/images/renders/3_parent.jpg" width="128"> |
+| mecha | <img src="docs/images/renders/4_original.jpg" width="128"> | <img src="docs/images/renders/4_lossy-0.125.jpg" width="128"> | <img src="docs/images/renders/4_lossy-0.25.jpg" width="128"> | <img src="docs/images/renders/4_lossy-0.5.jpg" width="128"> | <img src="docs/images/renders/4_lossy-1.0.jpg" width="128"> | <img src="docs/images/renders/4_lossy-2.0.jpg" width="128"> | <img src="docs/images/renders/4_lora-r128.jpg" width="128"> | <img src="docs/images/renders/4_parent.jpg" width="128"> |
+| patterned clothes | <img src="docs/images/renders/5_original.jpg" width="128"> | <img src="docs/images/renders/5_lossy-0.125.jpg" width="128"> | <img src="docs/images/renders/5_lossy-0.25.jpg" width="128"> | <img src="docs/images/renders/5_lossy-0.5.jpg" width="128"> | <img src="docs/images/renders/5_lossy-1.0.jpg" width="128"> | <img src="docs/images/renders/5_lossy-2.0.jpg" width="128"> | <img src="docs/images/renders/5_lora-r128.jpg" width="128"> | <img src="docs/images/renders/5_parent.jpg" width="128"> |
+| low-key lighting | <img src="docs/images/renders/6_original.jpg" width="128"> | <img src="docs/images/renders/6_lossy-0.125.jpg" width="128"> | <img src="docs/images/renders/6_lossy-0.25.jpg" width="128"> | <img src="docs/images/renders/6_lossy-0.5.jpg" width="128"> | <img src="docs/images/renders/6_lossy-1.0.jpg" width="128"> | <img src="docs/images/renders/6_lossy-2.0.jpg" width="128"> | <img src="docs/images/renders/6_lora-r128.jpg" width="128"> | <img src="docs/images/renders/6_parent.jpg" width="128"> |
+| flat color | <img src="docs/images/renders/7_original.jpg" width="128"> | <img src="docs/images/renders/7_lossy-0.125.jpg" width="128"> | <img src="docs/images/renders/7_lossy-0.25.jpg" width="128"> | <img src="docs/images/renders/7_lossy-0.5.jpg" width="128"> | <img src="docs/images/renders/7_lossy-1.0.jpg" width="128"> | <img src="docs/images/renders/7_lossy-2.0.jpg" width="128"> | <img src="docs/images/renders/7_lora-r128.jpg" width="128"> | <img src="docs/images/renders/7_parent.jpg" width="128"> |
 
 ## Lossless diffs
 
-Without `lossy`, the diff stores the exact bit-level difference and restores a
-byte-identical file, at a much larger size (70% in the table above).
+With `--lossless` (`lossy=None`), the diff stores the exact bit-level difference and
+restores a byte-identical file, with the original sha256, at a much larger size (70% in
+the table above).
+
+```sh
+difftensors diff base.safetensors finetuned.safetensors --lossless
+```
 
 ```python
-difftensors.create_diff("base.safetensors", "finetuned.safetensors")
-difftensors.apply_diff("finetuned.difftensors")  # -> finetuned.safetensors
+difftensors.create_diff("base.safetensors", "finetuned.safetensors", lossy=None)
 ```
 
 ## Finding parents
@@ -89,7 +94,7 @@ cached in `~/.cache/difftensors/hashes.json` (`DIFFTENSORS_CACHE`).
 ## CLI
 
 ```sh
-difftensors diff base.safetensors finetuned.safetensors [--lossy [S]]   # -> finetuned.difftensors
+difftensors diff base.safetensors finetuned.safetensors [--lossy S | --lossless]   # -> finetuned.difftensors
 difftensors apply finetuned.difftensors                                 # -> finetuned.safetensors
 difftensors chain finetuned.difftensors                                 # show the parent chain
 ```

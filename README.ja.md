@@ -22,14 +22,15 @@ with difftensors.safe_open("finetuned.difftensors", framework="pt") as f:
 ## 差分の作成
 
 ```sh
-difftensors diff base.safetensors finetuned.safetensors --lossy   # -> finetuned.difftensors
+difftensors diff base.safetensors finetuned.safetensors   # -> finetuned.difftensors
 ```
 
 ```python
-difftensors.create_diff("base.safetensors", "finetuned.safetensors", lossy=difftensors.DEFAULT_LOSSY)
+difftensors.create_diff("base.safetensors", "finetuned.safetensors")
+difftensors.apply_diff("finetuned.difftensors")  # -> finetuned.safetensors
 ```
 
-変更のある F16/F32 テンソルの差分を、ステップ `S * rms(delta)` で量子化してから圧縮します。既定の `S = 0.25` では、生成画像は元モデルと細部が少し違う程度です。`S` が小さいほどファイルは大きく、精度は高くなります。小さいテンソル、1 次元テンソル、BF16、非有限値を含むテンソルはそのまま正確に保存します。復元されるモデルは決定的で sha256 で検証されるため、差分を別の差分の親にもできます。
+変更のある F16/F32 テンソルの差分を、ステップ `S * rms(delta)` で量子化してから圧縮します。既定の `S = 0.25` では、生成画像は元モデルと細部が少し違う程度です。`--lossy S`（`lossy=S`）で変更でき、`S` が小さいほどファイルは大きく、精度は高くなります。小さいテンソル、1 次元テンソル、BF16、非有限値を含むテンソルはそのまま正確に保存します。復元されるモデルは決定的で sha256 で検証されるため、差分を別の差分の親にもできます。
 
 ## サイズと品質
 
@@ -47,26 +48,29 @@ difftensors.create_diff("base.safetensors", "finetuned.safetensors", lossy=difft
 
 差分を取らずにファインチューンモデルだけを圧縮すると 82.7% です。この差分はほぼフルランクなので、LoRA では代わりになりません。
 
-列は左から、元モデル（original）、各 `S` 値、LoRA rank 128、親モデル（parent）です。各 prompt の最初の seed を使用。
+各 prompt の最初の seed：
 
-| prompt | <img src="docs/images/renders/header.png"> |
-|---|---|
-| 顔のアップ | <img src="docs/images/renders/row0.jpg"> |
-| 全身・手 | <img src="docs/images/renders/row1.jpg"> |
-| 風景 | <img src="docs/images/renders/row2.jpg"> |
-| 3人・カフェ | <img src="docs/images/renders/row3.jpg"> |
-| メカ | <img src="docs/images/renders/row4.jpg"> |
-| 柄物の服 | <img src="docs/images/renders/row5.jpg"> |
-| ローキー照明 | <img src="docs/images/renders/row6.jpg"> |
-| フラットカラー | <img src="docs/images/renders/row7.jpg"> |
+| prompt | 元モデル<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | `0.125`<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | `0.25`<br>（既定）<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | `0.5`<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | `1.0`<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | `2.0`<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | LoRA<br>r128<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | 親モデル<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; |
+|---|---|---|---|---|---|---|---|---|
+| 顔のアップ | <img src="docs/images/renders/0_original.jpg" width="128"> | <img src="docs/images/renders/0_lossy-0.125.jpg" width="128"> | <img src="docs/images/renders/0_lossy-0.25.jpg" width="128"> | <img src="docs/images/renders/0_lossy-0.5.jpg" width="128"> | <img src="docs/images/renders/0_lossy-1.0.jpg" width="128"> | <img src="docs/images/renders/0_lossy-2.0.jpg" width="128"> | <img src="docs/images/renders/0_lora-r128.jpg" width="128"> | <img src="docs/images/renders/0_parent.jpg" width="128"> |
+| 全身・手 | <img src="docs/images/renders/1_original.jpg" width="128"> | <img src="docs/images/renders/1_lossy-0.125.jpg" width="128"> | <img src="docs/images/renders/1_lossy-0.25.jpg" width="128"> | <img src="docs/images/renders/1_lossy-0.5.jpg" width="128"> | <img src="docs/images/renders/1_lossy-1.0.jpg" width="128"> | <img src="docs/images/renders/1_lossy-2.0.jpg" width="128"> | <img src="docs/images/renders/1_lora-r128.jpg" width="128"> | <img src="docs/images/renders/1_parent.jpg" width="128"> |
+| 風景 | <img src="docs/images/renders/2_original.jpg" width="128"> | <img src="docs/images/renders/2_lossy-0.125.jpg" width="128"> | <img src="docs/images/renders/2_lossy-0.25.jpg" width="128"> | <img src="docs/images/renders/2_lossy-0.5.jpg" width="128"> | <img src="docs/images/renders/2_lossy-1.0.jpg" width="128"> | <img src="docs/images/renders/2_lossy-2.0.jpg" width="128"> | <img src="docs/images/renders/2_lora-r128.jpg" width="128"> | <img src="docs/images/renders/2_parent.jpg" width="128"> |
+| 3人・カフェ | <img src="docs/images/renders/3_original.jpg" width="128"> | <img src="docs/images/renders/3_lossy-0.125.jpg" width="128"> | <img src="docs/images/renders/3_lossy-0.25.jpg" width="128"> | <img src="docs/images/renders/3_lossy-0.5.jpg" width="128"> | <img src="docs/images/renders/3_lossy-1.0.jpg" width="128"> | <img src="docs/images/renders/3_lossy-2.0.jpg" width="128"> | <img src="docs/images/renders/3_lora-r128.jpg" width="128"> | <img src="docs/images/renders/3_parent.jpg" width="128"> |
+| メカ | <img src="docs/images/renders/4_original.jpg" width="128"> | <img src="docs/images/renders/4_lossy-0.125.jpg" width="128"> | <img src="docs/images/renders/4_lossy-0.25.jpg" width="128"> | <img src="docs/images/renders/4_lossy-0.5.jpg" width="128"> | <img src="docs/images/renders/4_lossy-1.0.jpg" width="128"> | <img src="docs/images/renders/4_lossy-2.0.jpg" width="128"> | <img src="docs/images/renders/4_lora-r128.jpg" width="128"> | <img src="docs/images/renders/4_parent.jpg" width="128"> |
+| 柄物の服 | <img src="docs/images/renders/5_original.jpg" width="128"> | <img src="docs/images/renders/5_lossy-0.125.jpg" width="128"> | <img src="docs/images/renders/5_lossy-0.25.jpg" width="128"> | <img src="docs/images/renders/5_lossy-0.5.jpg" width="128"> | <img src="docs/images/renders/5_lossy-1.0.jpg" width="128"> | <img src="docs/images/renders/5_lossy-2.0.jpg" width="128"> | <img src="docs/images/renders/5_lora-r128.jpg" width="128"> | <img src="docs/images/renders/5_parent.jpg" width="128"> |
+| ローキー照明 | <img src="docs/images/renders/6_original.jpg" width="128"> | <img src="docs/images/renders/6_lossy-0.125.jpg" width="128"> | <img src="docs/images/renders/6_lossy-0.25.jpg" width="128"> | <img src="docs/images/renders/6_lossy-0.5.jpg" width="128"> | <img src="docs/images/renders/6_lossy-1.0.jpg" width="128"> | <img src="docs/images/renders/6_lossy-2.0.jpg" width="128"> | <img src="docs/images/renders/6_lora-r128.jpg" width="128"> | <img src="docs/images/renders/6_parent.jpg" width="128"> |
+| フラットカラー | <img src="docs/images/renders/7_original.jpg" width="128"> | <img src="docs/images/renders/7_lossy-0.125.jpg" width="128"> | <img src="docs/images/renders/7_lossy-0.25.jpg" width="128"> | <img src="docs/images/renders/7_lossy-0.5.jpg" width="128"> | <img src="docs/images/renders/7_lossy-1.0.jpg" width="128"> | <img src="docs/images/renders/7_lossy-2.0.jpg" width="128"> | <img src="docs/images/renders/7_lora-r128.jpg" width="128"> | <img src="docs/images/renders/7_parent.jpg" width="128"> |
 
 ## 可逆差分
 
-`lossy` を指定しないと、ビット単位の正確な差分を保存し、元のファイルをバイト単位で復元します。ただしサイズはかなり大きくなります（上の表では 70%）。
+`--lossless`（`lossy=None`）を使うと、ビット単位の正確な差分を保存し、元のファイルを sha256 も含めてバイト単位で復元します。ただしサイズはかなり大きくなります（上の表では 70%）。
+
+```sh
+difftensors diff base.safetensors finetuned.safetensors --lossless
+```
 
 ```python
-difftensors.create_diff("base.safetensors", "finetuned.safetensors")
-difftensors.apply_diff("finetuned.difftensors")  # -> finetuned.safetensors
+difftensors.create_diff("base.safetensors", "finetuned.safetensors", lossy=None)
 ```
 
 ## 親モデルの検索
@@ -76,7 +80,7 @@ difftensors.apply_diff("finetuned.difftensors")  # -> finetuned.safetensors
 ## CLI
 
 ```sh
-difftensors diff base.safetensors finetuned.safetensors [--lossy [S]]   # -> finetuned.difftensors
+difftensors diff base.safetensors finetuned.safetensors [--lossy S | --lossless]   # -> finetuned.difftensors
 difftensors apply finetuned.difftensors                                 # -> finetuned.safetensors
 difftensors chain finetuned.difftensors                                 # show the parent chain
 ```
