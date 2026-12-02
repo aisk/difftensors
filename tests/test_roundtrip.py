@@ -27,7 +27,7 @@ def test_roundtrip_finds_parent_by_name(models, tmp_path):
 
     stats = create_diff(base_path, target_path)
     assert stats.same == 1
-    assert stats.xor == 3
+    assert stats.sub == 3
     assert sorted(stats.raw_names) == ["dtype_changed", "empty", "new"]
 
     out = apply_diff(diff_path, tmp_path / "restored.safetensors")
@@ -114,7 +114,7 @@ def test_multi_level_chain(models, tmp_path):
     write_safetensors(child_path, child)
     child_diff = d / "child.difftensors"
     stats = create_diff(a_diff, child_path)
-    assert stats.xor == 1 and stats.raw == 0
+    assert stats.sub == 1 and stats.raw == 0
 
     # Keep only the root base and the two diffs.
     child_ref = child_path.read_bytes()
@@ -185,3 +185,48 @@ def test_cli(models, tmp_path, capsys):
     output = capsys.readouterr().out
     assert "matched by sha256" in output
     assert "sha256 verified" in output
+
+
+@pytest.mark.parametrize("threads", [1, 4])
+def test_threads_give_identical_output(models, tmp_path, threads):
+    base_path, target_path, _, _ = models
+    single = tmp_path / "single.difftensors"
+    multi = tmp_path / f"multi{threads}.difftensors"
+    create_diff(base_path, target_path, single, threads=1)
+    create_diff(base_path, target_path, multi, threads=threads)
+    assert single.read_bytes() == multi.read_bytes()
+    out = apply_diff(multi, tmp_path / "restored.safetensors", base=base_path, threads=threads)
+    assert sha(out) == sha(target_path)
+
+
+@pytest.mark.parametrize("itemsize", [1, 2, 4, 8])
+def test_delta_zigzag_wraps_around(itemsize):
+    from difftensors.format import _UINT, delta_decode, delta_encode
+
+    u = _UINT[itemsize]
+    top = np.iinfo(u).max
+    a = np.array([0, 1, top, top // 2 + 1, 5, 0, top, 7], u)
+    b = np.array([1, top, 0, top // 2, 5, top, 0, 9], u)
+    payload = delta_encode(a.tobytes(), b.tobytes(), itemsize)
+    assert delta_decode(payload, b.tobytes(), itemsize) == a.tobytes()
+    # a - b as signed: -1, 2, -1, 1, 0, 1, -1, -2 -> zigzag 1, 4, 1, 2, 0, 2, 1, 3
+    np.testing.assert_array_equal(np.frombuffer(payload, u), [1, 4, 1, 2, 0, 2, 1, 3])
+
+    # Random data, including odd lengths that fall back to bytes.
+    rng = np.random.default_rng(itemsize)
+    for n in (64 * itemsize, 64 * itemsize + 1):
+        x = rng.integers(0, 256, n, dtype=np.uint8).tobytes()
+        y = rng.integers(0, 256, n, dtype=np.uint8).tobytes()
+        assert delta_decode(delta_encode(x, y, itemsize), y, itemsize) == x
+
+
+def test_zigzag_extremes():
+    from difftensors.format import _INT, unzigzag, zigzag
+
+    for itemsize, i in _INT.items():
+        info = np.iinfo(i)
+        s = np.array([0, -1, 1, -2, 2, info.min, info.max], i)
+        z = zigzag(s)
+        assert z.dtype.itemsize == itemsize
+        assert list(z[:5]) == [0, 1, 2, 3, 4]
+        np.testing.assert_array_equal(unzigzag(z), s)

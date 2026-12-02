@@ -4,8 +4,10 @@ from .format import DEFAULT_LEVEL, SUFFIX
 from .hashing import HashCache, Identity
 from .loader import load_file, resolve_chain, safe_open
 from .nodes import ChainLink
+from .quant import DEFAULT_LOSSY
 
 __all__ = [
+    "DEFAULT_LOSSY",
     "SUFFIX",
     "ChainLink",
     "DiffStats",
@@ -41,6 +43,11 @@ def main(argv: list[str] | None = None) -> None:
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
+    def add_threads(p: argparse.ArgumentParser) -> None:
+        p.add_argument(
+            "-j", "--threads", type=int, default=None, help="worker threads (default: CPU count)"
+        )
+
     def add_search(p: argparse.ArgumentParser) -> None:
         p.add_argument(
             "-s",
@@ -55,12 +62,30 @@ def main(argv: list[str] | None = None) -> None:
     p_diff.add_argument("target")
     p_diff.add_argument("-o", "--output", help=f"default: target with {SUFFIX} suffix")
     p_diff.add_argument("-l", "--level", type=int, default=DEFAULT_LEVEL, help="zstd level")
+    p_diff.add_argument(
+        "--lossy",
+        type=float,
+        nargs="?",
+        const=DEFAULT_LOSSY,
+        metavar="S",
+        help="experimental: quantize deltas of large F16/F32 tensors with step S * rms "
+        f"(S defaults to {DEFAULT_LOSSY}); the restored file is close to, but not identical "
+        "to the target",
+    )
+    p_diff.add_argument(
+        "--lossy-ref",
+        choices=("delta", "weight"),
+        default="delta",
+        help="experimental: rms of the delta (default) or of the parent weights sets the step",
+    )
+    add_threads(p_diff)
     add_search(p_diff)
 
     p_apply = sub.add_parser("apply", help="restore the full safetensors file from a diff")
     p_apply.add_argument("diff")
     p_apply.add_argument("-o", "--output", help="default: diff with .safetensors suffix")
     p_apply.add_argument("-b", "--base", help="parent file, instead of searching for it")
+    add_threads(p_apply)
     add_search(p_apply)
 
     p_chain = sub.add_parser("chain", help="show the files a model is built from")
@@ -74,16 +99,32 @@ def main(argv: list[str] | None = None) -> None:
             args.target,
             args.output,
             level=args.level,
+            threads=args.threads,
             search_paths=args.search_path,
+            lossy=args.lossy,
+            lossy_ref=args.lossy_ref,
         )
         ratio = stats.diff_size / stats.target_size if stats.target_size else 0
-        print(f"tensors: {stats.same} same, {stats.xor} xor, {stats.raw} raw")
+        quant = f"{stats.quant} quant, " if args.lossy is not None else ""
+        print(f"tensors: {stats.same} same, {stats.sub} sub, {quant}{stats.raw} raw")
         print(
             f"size: {_fmt_size(stats.target_size)} -> {_fmt_size(stats.diff_size)} ({ratio:.1%})"
         )
+        if args.lossy is not None:
+            print(
+                f"lossy: delta error {stats.delta_error:.4f}, weight error {stats.weight_error:.3e}"
+            )
+            if stats.worst_name is not None:
+                print(
+                    f"worst tensor: {stats.worst_name} (delta error {stats.worst_delta_error:.4f})"
+                )
     elif args.command == "apply":
         output = apply_diff(
-            args.diff, args.output, base=args.base, search_paths=args.search_path
+            args.diff,
+            args.output,
+            base=args.base,
+            threads=args.threads,
+            search_paths=args.search_path,
         )
         print(f"restored {output} (sha256 verified)")
     else:

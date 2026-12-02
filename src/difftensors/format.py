@@ -5,8 +5,11 @@ Layout::
     MAGIC | chunk ... chunk | index (JSON, utf-8) | index length (u64 LE) | MAGIC
 
 Each chunk is a zstd frame holding byte-shuffled tensor bytes: either
-``target XOR parent`` (mode "xor") or the raw target bytes (mode "raw").
-Tensors identical to the parent are stored as mode "same" with no chunk.
+``zigzag(target - parent)`` (mode "sub", element-wise integer subtraction on
+the raw bit patterns, read as a signed integer of the same width), the raw
+target bytes (mode "raw"), or ``zigzag(q)`` for a quantized delta (lossy mode
+"quant", see :mod:`difftensors.quant`). Tensors identical to the parent are
+stored as mode "same" with no chunk.
 
 The index records the parent (file sha256, plus per-tensor sha256 for every
 tensor taken from it), and the target's original header and hashes, so the
@@ -32,7 +35,7 @@ FORMAT_VERSION = 1
 SUFFIX = ".difftensors"
 DEFAULT_LEVEL = 3
 
-MODES = ("same", "xor", "raw")
+MODES = ("same", "sub", "quant", "raw")
 
 
 @dataclass(frozen=True)
@@ -46,17 +49,19 @@ class ParentRef:
 class DiffEntry:
     name: str
     mode: str
-    sha256: str  # sha256 of the target tensor data
-    base_sha256: str | None = None  # sha256 of the parent tensor data, for "xor"
+    sha256: str  # sha256 of the (restored) target tensor data
+    base_sha256: str | None = None  # sha256 of the parent tensor data, for "sub"/"quant"
     offset: int | None = None
     length: int | None = None
+    step: float | None = None  # quantization step (a float32 value), for "quant"
+    qbits: int | None = None  # 8 or 16, for "quant"
 
     @property
     def parent_sha256(self) -> str | None:
         """Hash the parent tensor must have, or None if the parent is not used."""
         if self.mode == "same":
             return self.sha256
-        if self.mode == "xor":
+        if self.mode in ("sub", "quant"):
             return self.base_sha256
         return None
 
@@ -77,10 +82,53 @@ def unshuffle(buf: bytes, itemsize: int) -> bytes:
     return np.frombuffer(buf, np.uint8).reshape(itemsize, -1).T.tobytes()
 
 
-def xor_bytes(a: bytes, b: bytes) -> bytes:
+_UINT = {1: np.uint8, 2: np.uint16, 4: np.uint32, 8: np.uint64}
+_INT = {1: np.int8, 2: np.int16, 4: np.int32, 8: np.int64}
+
+
+def _as_uint(buf: bytes, itemsize: int) -> np.ndarray:
+    if len(buf) % itemsize:
+        itemsize = 1
+    return np.frombuffer(buf, _UINT.get(itemsize, np.uint8))
+
+
+def zigzag(s: np.ndarray) -> np.ndarray:
+    """Map signed integers 0, -1, 1, -2, ... to unsigned 0, 1, 2, 3, ...
+
+    Small magnitudes of either sign get small codes, so the high bytes are zero.
+    """
+    bits = s.dtype.itemsize * 8
+    u = s.view(_UINT[s.dtype.itemsize])
+    sign = (s >> (bits - 1)).view(u.dtype)  # all ones for negative values
+    return (u << 1) ^ sign
+
+
+def unzigzag(u: np.ndarray) -> np.ndarray:
+    """Inverse of :func:`zigzag`."""
+    # (u & 1) * max is 0 or all ones, without overflowing.
+    s = (u >> 1) ^ ((u & 1) * np.iinfo(u.dtype).max)
+    return s.view(_INT[u.dtype.itemsize])
+
+
+def delta_encode(a: bytes, b: bytes, itemsize: int) -> bytes:
+    """zigzag(a - b) per element, with a - b taken modulo 2**bits and read as signed.
+
+    Fine-tuned weights are close to the parent, so their bit patterns are
+    close as integers too; the difference is small and compresses well.
+    """
     if len(a) != len(b):
-        raise ValueError("xor operands differ in length")
-    return np.bitwise_xor(np.frombuffer(a, np.uint8), np.frombuffer(b, np.uint8)).tobytes()
+        raise ValueError("operands differ in length")
+    ua = _as_uint(a, itemsize)
+    d = ua - _as_uint(b, itemsize)
+    return zigzag(d.view(_INT[ua.dtype.itemsize])).tobytes()
+
+
+def delta_decode(payload: bytes, b: bytes, itemsize: int) -> bytes:
+    """Inverse of :func:`delta_encode`: returns ``a`` given the payload and ``b``."""
+    if len(payload) != len(b):
+        raise ValueError("operands differ in length")
+    u = _as_uint(payload, itemsize)
+    return (unzigzag(u).view(u.dtype) + _as_uint(b, itemsize)).tobytes()
 
 
 def encode_chunk(payload: bytes, itemsize: int, level: int) -> bytes:
@@ -105,6 +153,7 @@ def build_index(
     target_size: int,
     target_sha256: str,
     entries: list[DiffEntry],
+    lossy: dict | None = None,
 ) -> bytes:
     index = {
         "format_version": FORMAT_VERSION,
@@ -116,6 +165,8 @@ def build_index(
         },
         "tensors": [e.to_json() for e in entries],
     }
+    if lossy is not None:
+        index["lossy"] = lossy
     return json.dumps(index, ensure_ascii=False).encode("utf-8")
 
 
@@ -159,6 +210,8 @@ class DiffFile:
         self.header_bytes: bytes = target["header"].encode("utf-8")
         self.target_size: int = target["size"]
         self.target_sha256: str = target["sha256"]
+        # Lossy parameters and the sha256 of the original target; None if lossless.
+        self.lossy: dict | None = index.get("lossy")
         self.metadata, self.tensors = parse_header(self.header_bytes)
         self.entries: dict[str, DiffEntry] = {}
         for raw in index["tensors"]:
@@ -187,8 +240,10 @@ class DiffFile:
         return needed
 
     def decode(self, entry: DiffEntry, info: TensorInfo) -> bytes:
+        """Decompressed payload of a "sub", "quant" or "raw" entry."""
         chunk = self._mmap[entry.offset : entry.offset + entry.length]
-        return decode_chunk(chunk, info.itemsize)
+        itemsize = entry.qbits // 8 if entry.mode == "quant" else info.itemsize
+        return decode_chunk(chunk, itemsize)
 
     def close(self) -> None:
         if self._mmap is not None:

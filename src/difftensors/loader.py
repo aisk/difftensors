@@ -11,6 +11,7 @@ from .convert import FRAMEWORKS, to_numpy, to_torch
 from .errors import IntegrityError
 from .hashing import HashCache
 from .nodes import ChainLink, open_node
+from .parallel import ordered_map
 
 
 class safe_open:
@@ -82,13 +83,18 @@ def load_file(
     *,
     search_paths: Iterable[str | Path] | None = None,
     verify: bool = True,
+    threads: int | None = None,
     cache: HashCache | None = None,
 ) -> dict[str, Any]:
-    """Load all tensors, like ``safetensors.torch.load_file``."""
+    """Load all tensors, like ``safetensors.torch.load_file``.
+
+    Tensors are restored in parallel; ``threads`` defaults to the CPU count.
+    """
     with safe_open(
         filename, framework, device, search_paths=search_paths, verify=verify, cache=cache
     ) as f:
-        return {name: f.get_tensor(name) for name in f.offset_keys()}
+        names = f.offset_keys()
+        return dict(zip(names, ordered_map(f.get_tensor, names, threads)))
 
 
 def resolve_chain(

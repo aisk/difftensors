@@ -9,6 +9,7 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
+from .parallel import ordered_map
 from .safetensors_io import SafetensorsFile
 
 
@@ -21,20 +22,24 @@ class Identity:
     tensors: dict[str, str]  # tensor name -> sha256 of its data
 
 
-def hash_safetensors(path: str | Path) -> Identity:
+def hash_safetensors(path: str | Path, threads: int | None = None) -> Identity:
     """Compute the file hash and all tensor hashes in a single pass."""
     with SafetensorsFile(path) as f:
         file_sha = hashlib.sha256(f.prefix())
         tensors = {}
         pos = 0
-        for t in f.tensors_by_offset():
+
+        def read_and_hash(t):
+            data = f.read(t)
+            return t, data, hashlib.sha256(data).hexdigest()
+
+        for t, data, digest in ordered_map(read_and_hash, f.tensors_by_offset(), threads):
             if t.begin < pos:
                 raise ValueError(f"{f.path}: overlapping tensor {t.name!r}")
             if t.begin > pos:
                 file_sha.update(f.read_data(pos, t.begin))
-            data = f.read(t)
             file_sha.update(data)
-            tensors[t.name] = hashlib.sha256(data).hexdigest()
+            tensors[t.name] = digest
             pos = t.end
         if pos < f.data_size:
             file_sha.update(f.read_data(pos, f.data_size))

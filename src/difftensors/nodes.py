@@ -8,8 +8,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .errors import ParentMismatchError, ParentNotFoundError
-from .format import SUFFIX, DiffFile, is_difftensors, xor_bytes
+from .format import SUFFIX, DiffFile, delta_decode, is_difftensors
 from .hashing import HashCache, Identity
+from .quant import dequantize
 from .safetensors_io import SafetensorsFile, TensorInfo, sorted_by_offset
 
 MODEL_SUFFIXES = (".safetensors", SUFFIX)
@@ -103,7 +104,10 @@ class DiffNode(Node):
         base = self.parent.read(name)
         if entry.mode == "same":
             return base
-        return xor_bytes(self.diff.decode(entry, info), base)
+        payload = self.diff.decode(entry, info)
+        if entry.mode == "quant":
+            return dequantize(payload, base, info.dtype, entry.step, entry.qbits).tobytes()
+        return delta_decode(payload, base, info.itemsize)
 
     def identity(self) -> Identity:
         return self.diff.identity()
