@@ -2,7 +2,17 @@
 
 [English](README.md) | [中文](README.zh.md) | 日本語
 
-safetensors のファインチューンモデル（SDXL など）を親モデルとの差分として元の約 4 分の 1 のサイズで保存し、完全なファイルと同じように読み込めます。親モデルは自動で検索・検証されます。
+SDXL などのファインチューンモデル（safetensors）を、親モデルとの差分として保存するライブラリ兼 CLI です。サイズは元の約 4 分の 1 になり、通常のファイルと同じように読み込めます。親モデルは自動で探して検証します。
+
+## インストール
+
+```sh
+pip install difftensors            # or: uv add difftensors
+pip install "difftensors[torch]"   # for framework="pt"
+uv tool install difftensors        # just the CLI
+```
+
+Python 3.15 以降が必要です。
 
 ## 読み込み
 
@@ -17,7 +27,7 @@ with difftensors.safe_open("finetuned.difftensors", framework="pt") as f:
     t = f.get_tensor("model.diffusion_model.out.2.weight")
 ```
 
-通常の `.safetensors` ファイルも同じ API でそのまま読み込めます。
+通常の `.safetensors` ファイルも、同じ API でそのまま読み込めます。
 
 ## 差分の作成
 
@@ -30,32 +40,34 @@ difftensors.create_diff("base.safetensors", "finetuned.safetensors")
 difftensors.apply_diff("finetuned.difftensors")  # -> finetuned.safetensors
 ```
 
-変更のある F16/F32 テンソルの差分を、ステップ `S * rms(delta)` で量子化してから圧縮します。既定の `S = 0.25` では、生成画像は元モデルと細部が少し違う程度です。`--lossy S`（`lossy=S`）で変更でき、`S` が小さいほどファイルは大きく、精度は高くなります。小さいテンソル、1 次元テンソル、BF16、非有限値を含むテンソルはそのまま正確に保存します。復元されるモデルは決定的で sha256 で検証されるため、差分を別の差分の親にもできます。
+値が変わった F16/F32 テンソルは、差分（delta）をステップ幅 `S * rms(delta)` で量子化してから圧縮します。既定値の `S = 0.25` なら、生成画像は元のモデルと比べて細部がわずかに変わる程度です。`S` は `--lossy S`（Python では `lossy=S`）で指定でき、小さくするほど精度が上がり、そのぶんファイルは大きくなります。サイズの小さいテンソル、1 次元のテンソル、BF16 のテンソル、非有限値を含むテンソルは、量子化せずにそのまま保存します。復元結果は決定的で、sha256 による検証も行うため、差分をさらに別の差分の親として使うこともできます。
 
 ## サイズと品質
 
-親モデル Illustrious-XL v0.1、ファインチューン Perfect Illustrious XL v8（6.46 GiB fp16）で、元モデルの 16 枚の生成画像と比較：
+ベースモデルに Illustrious-XL v0.1、ファインチューンモデルに Perfect Illustrious XL v8（6.46 GiB、fp16）を使い、16 枚の生成画像を元のモデルのものと比較しました。
 
-| `S` | 差分サイズ | 元ファイル比 | PSNR | 結果 |
+| `S` | 差分サイズ | 元サイズ比 | PSNR | 見た目 |
 |---|---|---|---|---|
-| `0.125` | 2.00 GiB | 30.9% | 25.6 dB | 並べないと区別できない |
-| `0.25`（既定） | 1.70 GiB | 26.3% | 23.8 dB | ごく小さな細部の変化 |
+| `0.125` | 2.00 GiB | 30.9% | 25.6 dB | 並べて見比べないと違いが分からない |
+| `0.25`（既定） | 1.70 GiB | 26.3% | 23.8 dB | 細部がごくわずかに変わる |
 | `0.5` | 1.44 GiB | 22.4% | 21.5 dB | 細部が少し変わる |
-| `1.0` | 1.06 GiB | 16.3% | 19.3 dB | 細部は違うが構図と画風は同じ |
-| `2.0` | 0.73 GiB | 11.2% | 14.4 dB | ざらつきと色ずれ |
-| 可逆 | 4.55 GiB | 70.4% | 完全一致 | バイト単位で一致 |
+| `1.0` | 1.06 GiB | 16.3% | 19.3 dB | 細部は変わるが、構図と画風は同じ |
+| `2.0` | 0.73 GiB | 11.2% | 14.4 dB | ざらつきや色ずれが出る |
+| 可逆 | 4.55 GiB | 70.4% | 完全一致 | ビット単位で一致 |
 | LoRA rank 128 | 0.95 GiB | - | 12.0 dB | 別の画像になる |
 
-差分を取らずにファインチューンモデルだけを圧縮すると 82.7% です。この差分はほぼフルランクなので、LoRA では代わりになりません。
+差分を取らず、ファインチューンモデルを単体で圧縮した場合は 82.7% です。
 
-各 prompt の最初の seed：
+「LoRA rank 128」は、ファインチューンの差分を LoRA として抽出するという、よく使われる別の方法です。LoRA 抽出ツールと同じように、LoRA の対象になる各層の差分を、SVD で求めた rank 128 の最良近似に置き換えています。サイズは小さくなりますが、この差分はほぼフルランクなので、rank 128 の LoRA には差分のエネルギーの約 37% しか残らず、生成画像はまったく別物になります。
+
+各 prompt の 1 つ目の seed で生成した画像です。
 
 | prompt | 元モデル<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | `0.125`<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | `0.25`<br>（既定）<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | `0.5`<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | `1.0`<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | `2.0`<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | LoRA<br>r128<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | 親モデル<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; |
 |---|---|---|---|---|---|---|---|---|
 | 顔のアップ | <img src="docs/images/renders/0_original.jpg" width="128"> | <img src="docs/images/renders/0_lossy-0.125.jpg" width="128"> | <img src="docs/images/renders/0_lossy-0.25.jpg" width="128"> | <img src="docs/images/renders/0_lossy-0.5.jpg" width="128"> | <img src="docs/images/renders/0_lossy-1.0.jpg" width="128"> | <img src="docs/images/renders/0_lossy-2.0.jpg" width="128"> | <img src="docs/images/renders/0_lora-r128.jpg" width="128"> | <img src="docs/images/renders/0_parent.jpg" width="128"> |
-| 全身・手 | <img src="docs/images/renders/1_original.jpg" width="128"> | <img src="docs/images/renders/1_lossy-0.125.jpg" width="128"> | <img src="docs/images/renders/1_lossy-0.25.jpg" width="128"> | <img src="docs/images/renders/1_lossy-0.5.jpg" width="128"> | <img src="docs/images/renders/1_lossy-1.0.jpg" width="128"> | <img src="docs/images/renders/1_lossy-2.0.jpg" width="128"> | <img src="docs/images/renders/1_lora-r128.jpg" width="128"> | <img src="docs/images/renders/1_parent.jpg" width="128"> |
+| 全身と手 | <img src="docs/images/renders/1_original.jpg" width="128"> | <img src="docs/images/renders/1_lossy-0.125.jpg" width="128"> | <img src="docs/images/renders/1_lossy-0.25.jpg" width="128"> | <img src="docs/images/renders/1_lossy-0.5.jpg" width="128"> | <img src="docs/images/renders/1_lossy-1.0.jpg" width="128"> | <img src="docs/images/renders/1_lossy-2.0.jpg" width="128"> | <img src="docs/images/renders/1_lora-r128.jpg" width="128"> | <img src="docs/images/renders/1_parent.jpg" width="128"> |
 | 風景 | <img src="docs/images/renders/2_original.jpg" width="128"> | <img src="docs/images/renders/2_lossy-0.125.jpg" width="128"> | <img src="docs/images/renders/2_lossy-0.25.jpg" width="128"> | <img src="docs/images/renders/2_lossy-0.5.jpg" width="128"> | <img src="docs/images/renders/2_lossy-1.0.jpg" width="128"> | <img src="docs/images/renders/2_lossy-2.0.jpg" width="128"> | <img src="docs/images/renders/2_lora-r128.jpg" width="128"> | <img src="docs/images/renders/2_parent.jpg" width="128"> |
-| 3人・カフェ | <img src="docs/images/renders/3_original.jpg" width="128"> | <img src="docs/images/renders/3_lossy-0.125.jpg" width="128"> | <img src="docs/images/renders/3_lossy-0.25.jpg" width="128"> | <img src="docs/images/renders/3_lossy-0.5.jpg" width="128"> | <img src="docs/images/renders/3_lossy-1.0.jpg" width="128"> | <img src="docs/images/renders/3_lossy-2.0.jpg" width="128"> | <img src="docs/images/renders/3_lora-r128.jpg" width="128"> | <img src="docs/images/renders/3_parent.jpg" width="128"> |
+| カフェの 3 人 | <img src="docs/images/renders/3_original.jpg" width="128"> | <img src="docs/images/renders/3_lossy-0.125.jpg" width="128"> | <img src="docs/images/renders/3_lossy-0.25.jpg" width="128"> | <img src="docs/images/renders/3_lossy-0.5.jpg" width="128"> | <img src="docs/images/renders/3_lossy-1.0.jpg" width="128"> | <img src="docs/images/renders/3_lossy-2.0.jpg" width="128"> | <img src="docs/images/renders/3_lora-r128.jpg" width="128"> | <img src="docs/images/renders/3_parent.jpg" width="128"> |
 | メカ | <img src="docs/images/renders/4_original.jpg" width="128"> | <img src="docs/images/renders/4_lossy-0.125.jpg" width="128"> | <img src="docs/images/renders/4_lossy-0.25.jpg" width="128"> | <img src="docs/images/renders/4_lossy-0.5.jpg" width="128"> | <img src="docs/images/renders/4_lossy-1.0.jpg" width="128"> | <img src="docs/images/renders/4_lossy-2.0.jpg" width="128"> | <img src="docs/images/renders/4_lora-r128.jpg" width="128"> | <img src="docs/images/renders/4_parent.jpg" width="128"> |
 | 柄物の服 | <img src="docs/images/renders/5_original.jpg" width="128"> | <img src="docs/images/renders/5_lossy-0.125.jpg" width="128"> | <img src="docs/images/renders/5_lossy-0.25.jpg" width="128"> | <img src="docs/images/renders/5_lossy-0.5.jpg" width="128"> | <img src="docs/images/renders/5_lossy-1.0.jpg" width="128"> | <img src="docs/images/renders/5_lossy-2.0.jpg" width="128"> | <img src="docs/images/renders/5_lora-r128.jpg" width="128"> | <img src="docs/images/renders/5_parent.jpg" width="128"> |
 | ローキー照明 | <img src="docs/images/renders/6_original.jpg" width="128"> | <img src="docs/images/renders/6_lossy-0.125.jpg" width="128"> | <img src="docs/images/renders/6_lossy-0.25.jpg" width="128"> | <img src="docs/images/renders/6_lossy-0.5.jpg" width="128"> | <img src="docs/images/renders/6_lossy-1.0.jpg" width="128"> | <img src="docs/images/renders/6_lossy-2.0.jpg" width="128"> | <img src="docs/images/renders/6_lora-r128.jpg" width="128"> | <img src="docs/images/renders/6_parent.jpg" width="128"> |
@@ -63,7 +75,7 @@ difftensors.apply_diff("finetuned.difftensors")  # -> finetuned.safetensors
 
 ## 可逆差分
 
-`--lossless`（`lossy=None`）を使うと、ビット単位の正確な差分を保存し、元のファイルを sha256 も含めてバイト単位で復元します。ただしサイズはかなり大きくなります（上の表では 70%）。
+`--lossless`（Python では `lossy=None`）を指定すると、ビット単位の差分をそのまま保存します。復元したファイルは元のファイルとバイト単位で一致し、sha256 も変わりません。そのぶんサイズはかなり大きくなります（上の表では 70%）。
 
 ```sh
 difftensors diff base.safetensors finetuned.safetensors --lossless
@@ -75,22 +87,22 @@ difftensors.create_diff("base.safetensors", "finetuned.safetensors", lossy=None)
 
 ## 親モデルの検索
 
-差分は、親ファイル全体の sha256（Civitai に表示されるハッシュ）と、使用する各テンソルの sha256 で親を記録します。検索順は、記録されたファイル名、差分と同じディレクトリのファイル、検索パス（`search_paths=`、`-s`、`DIFFTENSORS_PATH`）以下のファイルです。保存し直してもテンソルが同じなら一致とみなします。ハッシュは `~/.cache/difftensors/hashes.json` にキャッシュされます（`DIFFTENSORS_CACHE` で変更可能）。
+差分には、親モデルのファイル全体の sha256（Civitai に表示されるハッシュ）と、参照する各テンソルの sha256 が記録されています。親モデルの候補は、記録されているファイル名、差分と同じディレクトリにあるファイル、検索パス（`search_paths=`、`-s`、`DIFFTENSORS_PATH`）以下のファイルの順に調べます。保存し直された親モデルでも、テンソルの内容が同じであれば一致とみなします。ハッシュは `~/.cache/difftensors/hashes.json` にキャッシュされます（`DIFFTENSORS_CACHE` で変更可能）。
 
 ## CLI
 
 ```sh
 difftensors diff base.safetensors finetuned.safetensors [--lossy S | --lossless]   # -> finetuned.difftensors
-difftensors apply finetuned.difftensors                                 # -> finetuned.safetensors
-difftensors chain finetuned.difftensors                                 # show the parent chain
+difftensors apply finetuned.difftensors                                            # -> finetuned.safetensors
+difftensors chain finetuned.difftensors                                            # show the parent chain
 ```
 
-`-s DIR` で検索パスを追加し、`apply -b BASE` で親を直接指定して検索を省略します。
+`-s DIR` で検索パスを追加できます。`apply -b BASE` で親モデルを直接指定した場合、検索は行いません。
 
 ## フォーマット
 
-親と対応するテンソルは、量子化した差分（可逆モードではビットパターンの整数差を zigzag 符号化したもの）を、バイトシャッフルしてテンソルごとに 1 フレームの zstd で圧縮します。ファイル末尾の JSON インデックスに、親の参照、元のヘッダー、すべてのハッシュを保存します。
+親モデルに対応するテンソルがある場合は、量子化した差分を保存します。可逆モードでは、ビットパターンを整数として引き算した結果を zigzag エンコードしたものになります。どちらもバイトシャッフルしたうえで zstd で圧縮し、テンソルごとに 1 フレームとして格納します。ファイル末尾の JSON インデックスには、親モデルへの参照、元のヘッダー、すべてのハッシュが入っています。
 
 ## ライセンス
 
-BSD 3-Clause。[LICENSE](LICENSE) を参照してください。
+BSD 3-Clause License です。詳しくは [LICENSE](LICENSE) をご覧ください。
