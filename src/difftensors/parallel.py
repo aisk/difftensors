@@ -10,13 +10,17 @@ import os
 from collections import deque
 from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
+from typing import TypeVar
+
+T = TypeVar("T")
+R = TypeVar("R")
 
 
 def default_threads() -> int:
     return os.cpu_count() or 1
 
 
-def ordered_map[T, R](
+def ordered_map(
     fn: Callable[[T], R], items: Iterable[T], threads: int | None = None
 ) -> Iterator[R]:
     """Like ``map``, but runs ``fn`` in a thread pool.

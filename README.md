@@ -14,7 +14,7 @@ pip install "difftensors[torch]"   # for framework="pt"
 uv tool install difftensors        # just the CLI
 ```
 
-Requires Python 3.15 or later.
+Requires Python 3.11 or later.
 
 ## Loading
 

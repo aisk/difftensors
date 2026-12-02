@@ -21,11 +21,15 @@ from __future__ import annotations
 import json
 import mmap
 import struct
-from compression import zstd
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+
+try:
+    from compression import zstd
+except ImportError:  # Python < 3.14
+    from backports import zstd
 
 from .hashing import Identity
 from .safetensors_io import TensorInfo, parse_header

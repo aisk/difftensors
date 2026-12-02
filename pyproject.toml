@@ -8,9 +8,10 @@ license-files = ["LICENSE"]
 authors = [
     { name = "An Long", email = "aisk1988@gmail.com" }
 ]
-requires-python = ">=3.15"
+requires-python = ">=3.11"
 dependencies = [
-    "numpy>=2.5.5",
+    "numpy>=2.0",
+    "backports.zstd>=1.0; python_version < '3.14'",
 ]
 
 [project.scripts]
@@ -18,7 +19,7 @@ difftensors = "difftensors:main"
 
 [project.optional-dependencies]
 torch = [
-    "torch>=2.15.0",
+    "torch>=2.4",
 ]
 
 [build-system]

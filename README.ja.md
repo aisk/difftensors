@@ -12,7 +12,7 @@ pip install "difftensors[torch]"   # for framework="pt"
 uv tool install difftensors        # just the CLI
 ```
 
-Python 3.15 以降が必要です。
+Python 3.11 以降が必要です。
 
 ## 読み込み
 
